@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.28.2 -- 2026-12-26
+
+### Fixed
+
+- Compressed inputs made of multiple concatenated members or streams now decode in full. Sync gzip and bzip2 readers and the async gzip, bzip2 and zstd readers stopped after the first member, and sync xz returned a `corrupt xz stream` error once a second stream began. RouteViews `pbzip2`-compressed dumps such as `rib.20221101.0000.bz2` are concatenated 900,000-byte bzip2 streams, so oneio returned only the first one. Sync zstd already handled multiple frames and is unchanged; lz4 remains single-frame. Files with a zero-padded gzip tail or arbitrary trailing garbage now return an error instead of silently stopping after the first member. Thanks @cokemine ([#93](https://github.com/bgpkit/oneio/pull/93)).
+- The rustls ring provider fallback is wrapped in a scoped `#[allow(deprecated)]`: rustls 0.23.48 deprecated `crypto::ring::default_provider()`, so Clippy with `-D warnings` failed whenever dependencies were resolved fresh.
+
+### Dependencies
+
+- Updated `quick-xml` from 0.41 to 0.43, `sha2` from 0.10 to 0.11, `hmac` from 0.12 to 0.13, and `criterion` from 0.5 to 0.8. quick-xml 0.43 is string-based, so the S3 error XML parser matches `&str` element names and reads text through `BytesText::into_inner()`; hmac 0.13 requires importing `KeyInit` for `Hmac::new_from_slice`.
+
 ## v0.28.1 -- 2026-11-28
 
 ### Fixed
