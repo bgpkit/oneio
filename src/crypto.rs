@@ -37,8 +37,12 @@ pub fn ensure_default_provider() -> Result<(), OneIoError> {
         }
     }
 
-    // Try ring as fallback
-    match rustls_sys::crypto::ring::default_provider().install_default() {
+    // Try ring as fallback. rustls 0.23.48 deprecates this provider because it
+    // has no post-quantum support; it stays as the fallback when aws-lc-rs is
+    // unavailable.
+    #[allow(deprecated)]
+    let ring_provider = rustls_sys::crypto::ring::default_provider();
+    match ring_provider.install_default() {
         Ok(_) => Ok(()),
         Err(e) => {
             // If installation failed because a provider is already installed, that's OK
