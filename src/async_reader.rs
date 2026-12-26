@@ -123,7 +123,8 @@ fn get_async_compression_reader(
             use async_compression::tokio::bufread::GzipDecoder;
             use tokio::io::BufReader;
             let buf_reader = BufReader::new(reader);
-            let decoder = GzipDecoder::new(buf_reader);
+            let mut decoder = GzipDecoder::new(buf_reader);
+            decoder.multiple_members(true);
             Ok(Box::new(decoder))
         }
         #[cfg(all(feature = "async", feature = "bz"))]
@@ -131,7 +132,8 @@ fn get_async_compression_reader(
             use async_compression::tokio::bufread::BzDecoder;
             use tokio::io::BufReader;
             let buf_reader = BufReader::new(reader);
-            let decoder = BzDecoder::new(buf_reader);
+            let mut decoder = BzDecoder::new(buf_reader);
+            decoder.multiple_members(true);
             Ok(Box::new(decoder))
         }
         #[cfg(all(feature = "async", feature = "zstd"))]
@@ -139,7 +141,8 @@ fn get_async_compression_reader(
             use async_compression::tokio::bufread::ZstdDecoder;
             use tokio::io::BufReader;
             let buf_reader = BufReader::new(reader);
-            let decoder = ZstdDecoder::new(buf_reader);
+            let mut decoder = ZstdDecoder::new(buf_reader);
+            decoder.multiple_members(true);
             Ok(Box::new(decoder))
         }
         #[cfg(all(feature = "async", feature = "lz"))]

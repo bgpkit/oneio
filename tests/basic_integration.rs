@@ -754,3 +754,109 @@ fn test_oneio_accept_invalid_certs_env_var() {
     std::env::remove_var("ONEIO_ACCEPT_INVALID_CERTS");
     assert!(result.is_ok());
 }
+
+// ── Multi-stream / multi-member decompression ─────────────────────────────────
+
+#[cfg(any(feature = "any_gz", feature = "bz", feature = "xz", feature = "zstd"))]
+struct TempFile(std::path::PathBuf);
+
+#[cfg(any(feature = "any_gz", feature = "bz", feature = "xz", feature = "zstd"))]
+impl TempFile {
+    fn new(name: &str, ext: &str) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let path = std::env::temp_dir().join(format!(
+            "oneio_multistream_{}_{}_{name}.{ext}",
+            std::process::id(),
+            id
+        ));
+        Self(path)
+    }
+
+    fn path_str(&self) -> &str {
+        self.0.to_str().unwrap()
+    }
+}
+
+#[cfg(any(feature = "any_gz", feature = "bz", feature = "xz", feature = "zstd"))]
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[cfg(any(feature = "any_gz", feature = "bz", feature = "xz", feature = "zstd"))]
+fn write_concatenated_members(ext: &str, part1: &[u8], part2: &[u8]) -> TempFile {
+    let f1 = TempFile::new("part1", ext);
+    let f2 = TempFile::new("part2", ext);
+    let combined = TempFile::new("combined", ext);
+
+    {
+        let mut w1 = oneio::get_writer(f1.path_str()).unwrap();
+        w1.write_all(part1).unwrap();
+    }
+    {
+        let mut w2 = oneio::get_writer(f2.path_str()).unwrap();
+        w2.write_all(part2).unwrap();
+    }
+
+    let mut raw = std::fs::read(&f1.0).unwrap();
+    raw.extend_from_slice(&std::fs::read(&f2.0).unwrap());
+    std::fs::write(&combined.0, raw).unwrap();
+
+    combined
+}
+
+#[cfg(any(feature = "any_gz", feature = "bz", feature = "xz", feature = "zstd"))]
+fn assert_multistream_roundtrip(ext: &str) {
+    let part1 = b"first compressed member\n";
+    let part2 = b"second compressed member\n";
+    let expected = [part1.as_slice(), part2.as_slice()].concat();
+    let expected_str = std::str::from_utf8(&expected).unwrap();
+
+    let combined = write_concatenated_members(ext, part1, part2);
+    let path = combined.path_str();
+
+    let mut buf = Vec::new();
+    oneio::get_reader(path)
+        .unwrap()
+        .read_to_end(&mut buf)
+        .unwrap();
+    assert_eq!(buf, expected, "get_reader truncated multi-stream .{ext}");
+
+    assert_eq!(
+        oneio::read_to_bytes(path).unwrap(),
+        expected,
+        "read_to_bytes truncated multi-stream .{ext}"
+    );
+    assert_eq!(
+        oneio::read_to_string_lossy(path).unwrap(),
+        expected_str,
+        "read_to_string_lossy truncated multi-stream .{ext}"
+    );
+}
+
+#[cfg(feature = "any_gz")]
+#[test]
+fn test_multistream_gzip() {
+    assert_multistream_roundtrip("gz");
+}
+
+#[cfg(feature = "bz")]
+#[test]
+fn test_multistream_bzip2() {
+    assert_multistream_roundtrip("bz2");
+}
+
+#[cfg(feature = "xz")]
+#[test]
+fn test_multistream_xz() {
+    assert_multistream_roundtrip("xz");
+}
+
+#[cfg(feature = "zstd")]
+#[test]
+fn test_multistream_zstd() {
+    assert_multistream_roundtrip("zst");
+}

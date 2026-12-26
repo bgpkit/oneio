@@ -64,7 +64,7 @@ pub(crate) fn get_compression_writer(
 #[cfg(feature = "any_gz")]
 pub(crate) mod gzip {
     use crate::OneIoError;
-    use flate2::read::GzDecoder;
+    use flate2::read::MultiGzDecoder;
     use flate2::write::GzEncoder;
     use flate2::Compression;
     use std::fs::File;
@@ -73,7 +73,7 @@ pub(crate) mod gzip {
     pub(crate) fn get_reader(
         raw_reader: Box<dyn Read + Send>,
     ) -> Result<Box<dyn Read + Send>, OneIoError> {
-        Ok(Box::new(GzDecoder::new(raw_reader)))
+        Ok(Box::new(MultiGzDecoder::new(raw_reader)))
     }
 
     pub(crate) fn get_writer(raw_writer: BufWriter<File>) -> Result<Box<dyn Write>, OneIoError> {
@@ -90,7 +90,7 @@ pub(crate) mod bzip2 {
     pub(crate) fn get_reader(
         raw_reader: Box<dyn Read + Send>,
     ) -> Result<Box<dyn Read + Send>, OneIoError> {
-        Ok(Box::new(bzip2::read::BzDecoder::new(raw_reader)))
+        Ok(Box::new(bzip2::read::MultiBzDecoder::new(raw_reader)))
     }
 
     pub(crate) fn get_writer(raw_writer: BufWriter<File>) -> Result<Box<dyn Write>, OneIoError> {
@@ -155,7 +155,9 @@ pub(crate) mod xz {
     pub(crate) fn get_reader(
         raw_reader: Box<dyn Read + Send>,
     ) -> Result<Box<dyn Read + Send>, OneIoError> {
-        Ok(Box::new(xz2::read::XzDecoder::new(raw_reader)))
+        Ok(Box::new(xz2::read::XzDecoder::new_multi_decoder(
+            raw_reader,
+        )))
     }
 
     pub(crate) fn get_writer(raw_writer: BufWriter<File>) -> Result<Box<dyn Write>, OneIoError> {
