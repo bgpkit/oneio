@@ -155,3 +155,94 @@ async fn async_download_preserves_compressed_bytes() {
 
     let _ = std::fs::remove_file(tmp_path);
 }
+
+#[cfg(any(feature = "any_gz", feature = "bz", feature = "zstd"))]
+struct TempFile(std::path::PathBuf);
+
+#[cfg(any(feature = "any_gz", feature = "bz", feature = "zstd"))]
+impl TempFile {
+    fn new(name: &str) -> Self {
+        Self(tmp_path(name))
+    }
+
+    fn path_str(&self) -> &str {
+        self.0.to_str().unwrap()
+    }
+}
+
+#[cfg(any(feature = "any_gz", feature = "bz", feature = "zstd"))]
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[cfg(any(feature = "any_gz", feature = "bz", feature = "zstd"))]
+async fn assert_async_multistream_roundtrip(ext: &str) {
+    use std::io::Write;
+
+    let part1 = b"first async compressed member\n";
+    let part2 = b"second async compressed member\n";
+    let expected = [part1.as_slice(), part2.as_slice()].concat();
+
+    let f1 = TempFile::new(&format!("multistream_part1.{ext}"));
+    let f2 = TempFile::new(&format!("multistream_part2.{ext}"));
+    let combined = TempFile::new(&format!("multistream_combined.{ext}"));
+
+    // Run sync `oneio::get_writer` off the Tokio runtime thread because default
+    // features construct a `reqwest::blocking::Client` which cannot be dropped
+    // inside an async runtime context.
+    let f1_path = f1.0.clone();
+    let f2_path = f2.0.clone();
+    let combined_path = combined.0.clone();
+    std::thread::spawn(move || {
+        {
+            let mut w1 = oneio::get_writer(f1_path.to_str().unwrap()).unwrap();
+            w1.write_all(part1).unwrap();
+        }
+        {
+            let mut w2 = oneio::get_writer(f2_path.to_str().unwrap()).unwrap();
+            w2.write_all(part2).unwrap();
+        }
+
+        let mut raw = std::fs::read(&f1_path).unwrap();
+        raw.extend_from_slice(&std::fs::read(&f2_path).unwrap());
+        std::fs::write(&combined_path, raw).unwrap();
+    })
+    .join()
+    .unwrap();
+
+    let mut buf = Vec::new();
+    let mut reader = oneio::get_reader_async(combined.path_str()).await.unwrap();
+    reader.read_to_end(&mut buf).await.unwrap();
+    assert_eq!(
+        buf, expected,
+        "get_reader_async truncated multi-stream .{ext}"
+    );
+
+    let bytes = oneio::read_to_bytes_async(combined.path_str())
+        .await
+        .unwrap();
+    assert_eq!(
+        bytes, expected,
+        "read_to_bytes_async truncated multi-stream .{ext}"
+    );
+}
+
+#[cfg(feature = "any_gz")]
+#[tokio::test]
+async fn async_read_multistream_gzip() {
+    assert_async_multistream_roundtrip("gz").await;
+}
+
+#[cfg(feature = "bz")]
+#[tokio::test]
+async fn async_read_multistream_bzip2() {
+    assert_async_multistream_roundtrip("bz2").await;
+}
+
+#[cfg(feature = "zstd")]
+#[tokio::test]
+async fn async_read_multistream_zstd() {
+    assert_async_multistream_roundtrip("zst").await;
+}
