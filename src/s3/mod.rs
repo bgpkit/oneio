@@ -29,7 +29,7 @@ pub mod config;
 pub use config::{S3Config, S3Credentials};
 
 use crate::OneIoError;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, CONTROLS};
 use quick_xml::{events::Event, Reader};
 use reqwest::blocking::Response;
@@ -1201,17 +1201,17 @@ fn parse_s3_error_xml(body: &str) -> Option<ParsedS3Error> {
     reader.config_mut().trim_text(true);
 
     let mut parsed = ParsedS3Error::default();
-    let mut current_field: Option<&[u8]> = None;
+    let mut current_field: Option<&str> = None;
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
                 current_field = Some(match e.name().as_ref() {
-                    b"Code" => b"Code",
-                    b"Message" => b"Message",
-                    b"Key" => b"Key",
-                    b"BucketName" => b"BucketName",
-                    _ => b"",
+                    "Code" => "Code",
+                    "Message" => "Message",
+                    "Key" => "Key",
+                    "BucketName" => "BucketName",
+                    _ => "",
                 });
             }
             Ok(Event::Text(e)) => {
@@ -1222,16 +1222,13 @@ fn parse_s3_error_xml(body: &str) -> Option<ParsedS3Error> {
                     continue;
                 }
 
-                let value = match e.decode() {
-                    Ok(value) => value.into_owned(),
-                    Err(_) => return None,
-                };
+                let value = e.into_inner().into_owned();
 
                 match field {
-                    b"Code" => parsed.code = Some(value),
-                    b"Message" => parsed.message = Some(value),
-                    b"Key" => parsed.key = Some(value),
-                    b"BucketName" => parsed.bucket_name = Some(value),
+                    "Code" => parsed.code = Some(value),
+                    "Message" => parsed.message = Some(value),
+                    "Key" => parsed.key = Some(value),
+                    "BucketName" => parsed.bucket_name = Some(value),
                     _ => {}
                 }
             }
